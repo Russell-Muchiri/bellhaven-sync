@@ -1,0 +1,40 @@
+name: bellhaven-daily-sync
+
+on:
+  schedule:
+    - cron: "17 5 * * *"      # every day at 05:17 UTC (08:17 in Nairobi); off the hour, when runners are busy
+  workflow_dispatch:           # also lets you start it by hand from the Actions tab
+
+permissions:
+  contents: write              # needed to push the 'state' branch that holds decisions.db
+
+concurrency:
+  group: bellhaven-sync        # never two runs at once
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4 pytest
+
+      - name: Run the safety tests (stop here if the SOP or re-run rules broke)
+        run: python -m pytest
+      - name: Restore the decision ledger
+        run: python ledger.py restore
+
+      - name: Run the pipeline (proposes only, never writes to the CRM)
+        env:
+          BH_TOKEN: ${{ secrets.BH_TOKEN }}
+        run: python pipeline.py
+
+      - name: Save the decision ledger
+        run: python ledger.py save
